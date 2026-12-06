@@ -35,6 +35,20 @@ A fork of Dungeon Crawl Stone Soup (DCSS) with co-op multiplayer, lobbies, extra
 
 ## 4. Current state
 
+**2026-12-05 (late).** Branch `fix/server-login-cookie` (commit `d3a9d2628d`,
+off GitHub `master` `d7c5bc2e6f`) closes the last advisory follow-up (board
+card c-f4f36d). The WebSocket refuses cross-site Origins (`allowed_origins`
+adds others). Script never sees the login token: the socket sends a one-use
+ticket, `POST /api/session` (XSRF-checked) sets `login` as
+HttpOnly; SameSite=Lax; Path=/ and Secure over HTTPS or behind Caddy, and the
+handshake cookie signs returning visitors in. Every HTML response carries a
+nonce-based Content-Security-Policy (see Decisions). Verified: 113 focused
+Python tests, `tests/client-auth.cjs`, and an end-to-end run against a local
+server (ticket replay, copied old token, cross-site socket and post-logout
+ticket all refused). **Not yet verified:** `tests/logout-browser.cjs` in a real
+browser (headless Chrome would not launch in the agent sandbox), and nothing
+is deployed. Not merged.
+
 **2026-12-05.** The archived diagnostic scripts under `docs/diagnostics/2026-10-27-*`
 and `docs/game-settings-2026-10-28/deployment/` no longer read
 `private-accounts.json` from the checkout. They take a private credentials file
@@ -55,6 +69,9 @@ changes because the frozen production source is ahead on a separate lineage.
 ## 5. Triage
 
 **Agents can pick up:**
+0. Real-browser check of `fix/server-login-cookie`, then merge it (small):
+   run `tests/logout-browser.cjs` against a local server (Set up, below);
+   done when it prints `success: true` with no `CSP:` errors.
 1. [PR #5](https://github.com/cybersicilian/crawl-mp/pull/5) — reconcile the
    native defense with the frozen production source and the Hydra binary patch.
 2. Freeze and verify a source branch from the exact live release and both
@@ -73,6 +90,13 @@ changes because the frozen production source is ahead on a separate lineage.
 - Release and deploy: see `deploy/README.md` (`deploy/prepare_release.py create|verify`, then `./deploy_gcloud.sh --project PROJECT_ID --bundle … [--dry-run]`).
 - Live smoke against production: `node deploy/live_smoke.cjs save|resume`. It writes credentials to `$DEPLOYMENT_PROOF_DIR` (default `/tmp/dcss-live-proof`). Keep that outside the repository.
 - Heavy builds/tests: follow the host-heavy gate in `AGENTS.md`.
+- WebTiles focused tests (from `crawl-ref/source/webserver`):
+  `/tmp/crawl-mp-venv/bin/python -m pytest -q webtiles/auth_test.py webtiles/auth_http_test.py webtiles/sign_in_required_test.py webtiles/web_security_test.py`
+  and `node tests/client-auth.cjs`.
+- Logout/cookie browser check: start a local WebTiles server, then
+  `WEBTILES_URL=http://127.0.0.1:8080 node tests/logout-browser.cjs` (needs
+  `playwright` and Google Chrome). It asserts the HttpOnly/SameSite cookie and
+  fails on any CSP violation.
 
 ## 7. Open work
 
@@ -89,10 +113,32 @@ changes because the frozen production source is ahead on a separate lineage.
 - `deploy/package_source.py` packages tracked **and untracked, non-ignored** files, so anything not ignored can ship in a release tarball.
 - Archived diagnostic scripts read QA credentials from the file named by `DCSS_DIAGNOSTIC_ACCOUNTS`. Keep that file outside the checkout; the writers create it with mode `0600`. The scripts target historical campaigns and are not meant to be run again as they are.
 - The local `master` in `~/Documents/Projects/dcss` does not descend from GitHub `master`. Do not push it, and do not rebase onto it, without merging `origin/master` first; otherwise the security commits are replayed or lost.
+- The login cookie is HttpOnly: page script cannot read it (`document.cookie`
+  never shows `login=`). Tests and tools must read it from the browser
+  context (`context.cookies()`), and the page's `login_session` flag only says
+  one came with the page.
+- WebSocket Origin must match the Host header. A proxy that rewrites Host, or
+  a client served from another origin, needs `allowed_origins` in `config.py`.
+- Local Python tests: `uv venv -p 3.12 /tmp/crawl-mp-venv` then
+  `uv pip install tornado==6.4.2 pyyaml==6.0.1 pytest`. `crypt-r` (3.13) does
+  not build on macOS; 3.12 still ships `crypt`.
 - `*.log` is now ignored repo-wide. Logs already tracked elsewhere (for example `docs/releases/**`, `docs/coop-content/**`) stay tracked. They were checked and hold no IPs or credentials.
 
 ## 9. Decisions
 
+- 2026-12-05: the socket hands the login token to HTTP as a 60-second one-use
+  ticket redeemed by XSRF-checked `POST /api/session`, rather than setting the
+  cookie on the WebSocket handshake. Sign-in happens after the handshake, and
+  browsers do not reliably store cookies from a 101 response. The XSRF check
+  stops a page planting its own session (login CSRF).
+- 2026-12-05: the CSP keeps `'unsafe-eval'` and inline styles. The WebTiles
+  protocol sends game code as strings (`client-transport.js`, jQuery 1.8
+  script evaluation in game HTML), and templates use `style=` throughout.
+  Inline scripts need the per-response nonce. Removing `'unsafe-eval'` means
+  changing the protocol.
+- 2026-12-05: `token_login` still accepts a client-supplied cookie, so pages
+  cached before the change keep working. The handshake cookie wins when both
+  are present.
 - 2026-11-12: removed the leaked files from `master` without rewriting history. The passwords stop mattering once the accounts are disabled, forks and caches may already hold them, and a rewrite would disrupt every open branch.
 - 2026-11-12: removed only `docs/diagnostics` logs and captures, not every tracked log. Only those held production IPs, tokens or passwords; the other logs are local validation output.
 - 2026-11-12: kept the GCP project id and VM name in `deploy/README.md` and the deployment docs. They are operational documentation and low risk on their own.
