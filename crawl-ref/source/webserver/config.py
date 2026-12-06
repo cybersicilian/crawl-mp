@@ -410,6 +410,9 @@ smtp_from_addr = "noreply@crawl.example.org" # The address from which automated
 
 # login_token_lifetime = 7 # Days
 
+# Browser origins besides this server's own that may open the WebSocket.
+# allowed_origins = ['https://example.org']
+
 uid = None  # If this is not None, the server will setuid to that (numeric) id
 gid = None  # after binding its sockets.
 

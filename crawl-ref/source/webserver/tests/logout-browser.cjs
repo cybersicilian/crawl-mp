@@ -18,13 +18,26 @@ fs.mkdirSync(output, { recursive: true });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    // Any CSP refusal on these surfaces is a regression.
+    await context.exposeFunction('reportCspViolation', text => errors.push('CSP: ' + text));
+    await context.addInitScript(() => document.addEventListener('securitypolicyviolation',
+        event => window.reportCspViolation(event.violatedDirective + ' ' + event.blockedURI)));
     const account = 'DeployQA' + Date.now().toString(36);
     let revokedCookie;
     async function login() {
         await page.goto(url);
         await signInTestAccount(page, account, 'crawl');
         await page.locator('#lobby_navigation').waitFor({ state: 'visible' });
-        await page.waitForFunction(() => document.cookie.includes('login='));
+        let session;
+        for (let tries = 0; !session && tries < 50; tries++) {
+            session = (await context.cookies()).find(entry => entry.name === 'login');
+            if (!session) await page.waitForTimeout(100);
+        }
+        assert(session, 'Sign-in redeems its ticket for a login cookie');
+        assert.equal(session.httpOnly, true, 'Page script cannot read the login token');
+        assert.equal(session.sameSite, 'Lax');
+        assert.equal(session.secure, target.protocol === 'https:');
+        assert.equal(await page.evaluate(() => document.cookie.includes('login=')), false);
         assert.equal(await page.getByRole('button', { name: 'Log out', exact: true }).isVisible(), false);
         assert.equal(await page.locator('#lobby_account').getAttribute('open'), null,
             'Account controls stay collapsed until requested');
@@ -66,7 +79,6 @@ fs.mkdirSync(output, { recursive: true });
         const stale = await replay.newPage();
         await stale.goto(url);
         await stale.locator('#login_form').waitFor({ state: 'visible' });
-        await stale.waitForFunction(() => !document.cookie.includes('login='));
         assert.equal(await stale.locator('#lobby_navigation').isVisible(), false,
             'A copied, revoked token must not sign in');
         await replay.close();

@@ -3,10 +3,12 @@
   <head>
     <title>Pebble Broth — Cooperative Tactics Roguelike</title>
     <link rel="icon" href="/static/tabletop/assets/lobby-expedition-mark.svg" type="image/svg+xml">
-    <script type="text/javascript">
+    <script type="text/javascript" nonce="{{ globals().get('csp_nonce', lambda: '')() }}">
       {% set fail_safe_game_version = globals().get('game_version', '') %}
       var socket_server = "{{ socket_server }}";
       var game_version = "{{ fail_safe_game_version }}";
+      // An HttpOnly login cookie came with this page; script cannot read it.
+      var login_session = {{ "true" if handler.get_cookie("login") else "false" }};
       {% set browser_revision = globals().get('client_asset_revision', static_url("scripts/lobby-navigation.js").split("?v=")[-1]) %}
       var client_asset_version = "{{ browser_revision }}";
       // Configure the loader before its data-main request can time out.

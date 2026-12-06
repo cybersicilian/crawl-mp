@@ -14,6 +14,11 @@ except ImportError:
     pass
 
 login_tokens = {}  # type: Dict[Tuple[str,str],datetime.datetime]
+# One-use tickets that let an authenticated socket hand its login token to an
+# HTTP request, which sets it as an HttpOnly cookie.  Script never sees the
+# persistent token.  ticket -> (cookie, monotonic deadline)
+session_tickets = {}  # type: Dict[str, Tuple[str, float]]
+SESSION_TICKET_SECONDS = 60
 rand = random.SystemRandom()
 
 
@@ -44,8 +49,46 @@ def log_in_as_user(request, username):
     login_tokens[(token, username)] = expires
     cookie = username + "%20" + str(token)
     if not isinstance(request, tornado.websocket.WebSocketHandler):
-        request.set_cookie("login", cookie)
+        set_login_cookie(request, cookie)
     return cookie
+
+
+def request_is_secure(request):
+    """HTTPS directly, or behind a TLS-terminating proxy (Caddy)."""
+    return (request.protocol == "https"
+            or request.headers.get("X-Forwarded-Proto", "").lower() == "https")
+
+
+def set_login_cookie(handler, cookie):
+    """Issue the login cookie out of reach of page script."""
+    handler.set_cookie("login", cookie, path="/",
+                       expires_days=config.get('login_token_lifetime'),
+                       httponly=True, secure=request_is_secure(handler.request),
+                       samesite="Lax")
+
+
+def issue_session_ticket(cookie):
+    purge_session_tickets()
+    ticket = "%032x" % rand.getrandbits(128)
+    session_tickets[ticket] = (cookie, time.monotonic() + SESSION_TICKET_SECONDS)
+    return ticket
+
+
+def redeem_session_ticket(ticket):
+    """The login cookie for a fresh, unused ticket whose token is still valid."""
+    entry = session_tickets.pop(ticket, None) if isinstance(ticket, str) else None
+    purge_session_tickets()
+    if entry is None or time.monotonic() > entry[1]:
+        return None
+    cookie = entry[0]
+    return cookie if check_login_cookie(cookie)[1] else None
+
+
+def purge_session_tickets():
+    now = time.monotonic()
+    for ticket, (_, deadline) in list(session_tickets.items()):
+        if now > deadline:
+            del session_tickets[ticket]
 
 
 def _parse_login_cookie(cookie):
@@ -70,6 +113,8 @@ def check_login_cookie(cookie):
 
 
 def forget_login_cookie(cookie):
+    if not isinstance(cookie, str):
+        return
     username, token = _parse_login_cookie(cookie)
     if (token, username) in login_tokens:
         del login_tokens[(token, username)]

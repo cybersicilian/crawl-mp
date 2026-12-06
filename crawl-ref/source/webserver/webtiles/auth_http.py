@@ -16,6 +16,21 @@ def signed_in_user(handler):
     return username if valid else None
 
 
+class SessionHandler(tornado.web.RequestHandler):
+    """Turn the socket's one-use ticket into the HttpOnly login cookie.
+
+    The XSRF check refuses login CSRF (a page planting its own ticket).
+    """
+    def post(self):
+        self.check_xsrf_cookie()
+        self.set_header("Cache-Control", "no-store")
+        cookie = auth.redeem_session_ticket(self.get_body_argument("ticket", None))
+        if cookie is None:
+            raise tornado.web.HTTPError(403)
+        auth.set_login_cookie(self, cookie)
+        self.set_status(204)
+
+
 class LogoutHandler(tornado.web.RequestHandler):
     def post(self):
         # The form in templates/logout.html carries the XSRF token; refuse a

@@ -3,6 +3,9 @@
 define(["jquery", "chat", "comm", "texture-pack", "graphics-preferences"], function ($, chat, comm, texturePack, graphics) {
     return function create(api, state) {
         var send_message = comm.send_message;
+        // The login token lives in an HttpOnly cookie that script cannot read;
+        // the page says whether one came with it, and redemptions update it.
+        var remembered = typeof login_session !== "undefined" && login_session === true;
 
         // #login_message is a styled callout; the tone class is presentational only.
         function set_status(text, tone, as_html)
@@ -19,15 +22,14 @@ define(["jquery", "chat", "comm", "texture-pack", "graphics-preferences"], funct
         function start_login()
         {
             $(".welcome-entry").removeClass("signed-in");
-            if (get_login_cookie())
+            if (remembered)
             {
                 $("#login_form").hide();
                 $("#reg_link").hide();
                 $("#forgot_link").hide();
                 set_status("Signing you in…", "busy");
-                state.logging_in = send_message("token_login", {
-                    cookie: get_login_cookie()
-                });
+                // The server reads the cookie from the socket handshake.
+                state.logging_in = send_message("token_login", {});
             }
             else
                 $("#username").focus();
@@ -123,22 +125,38 @@ define(["jquery", "chat", "comm", "texture-pack", "graphics-preferences"], funct
             }
         }
 
-        function set_login_cookie(data)
+        function xsrf_token()
         {
-            if (data)
-            {
-                $.cookie("login", data.cookie, { expires: data.expires });
-                graphics.bindUser(state.current_user); graphics.refresh();
-                if (new URLSearchParams(location.search).get("graphics") === "1") location.replace("/settings/graphics");
-                if (new URLSearchParams(location.search).get("profile") === "1") location.replace("/profile");
-            }
-            else
-                $.cookie("login", null);
+            return $.cookie("_xsrf") || "";
         }
 
-        function get_login_cookie()
+        function post_form(url, fields)
         {
-            return $.cookie("login");
+            var body = new URLSearchParams(fields);
+            body.set("_xsrf", xsrf_token());
+            return fetch(url, { method: "POST", body: body, credentials: "same-origin",
+                                redirect: "manual" });
+        }
+
+        // The server sends a one-use ticket; redeeming it over HTTP sets the
+        // HttpOnly, Secure, SameSite=Lax login cookie.
+        function set_login_cookie(data)
+        {
+            if (!data || !data.ticket)
+            {
+                remembered = false;
+                return Promise.resolve(false);
+            }
+            var user = state.current_user;
+            return post_form("/api/session", { ticket: data.ticket }).then(function (response) {
+                if (response.status !== 204 || state.current_user !== user)
+                    return false;
+                remembered = true;
+                graphics.bindUser(user); graphics.refresh();
+                if (new URLSearchParams(location.search).get("graphics") === "1") location.replace("/settings/graphics");
+                if (new URLSearchParams(location.search).get("profile") === "1") location.replace("/profile");
+                return true;
+            }, function () { return false; });
         }
 
         function handle_logout(data)
@@ -149,13 +167,10 @@ define(["jquery", "chat", "comm", "texture-pack", "graphics-preferences"], funct
 
         function logout(force_reload=true)
         {
-            if (get_login_cookie())
-            {
-                send_message("forget_login_cookie", {
-                    cookie: get_login_cookie()
-                });
-                set_login_cookie(null);
-            }
+            // Revoke this socket's tokens, then have HTTP clear the cookie.
+            send_message("forget_login_cookie", {});
+            var cleared = post_form("/logout", {}).catch(function () {});
+            remembered = false;
             state.current_user = null;
             texturePack.bindUser(null);
             graphics.bindUser(null);
@@ -177,7 +192,7 @@ define(["jquery", "chat", "comm", "texture-pack", "graphics-preferences"], funct
             // player. So we skip it for a logout message from the server. This
             // *should* be ok, maybe with some glitches.
             if (force_reload)
-                location.reload();
+                cleared.then(function () { location.reload(); });
         }
 
         function toggle_admin_panel()
@@ -333,7 +348,6 @@ define(["jquery", "chat", "comm", "texture-pack", "graphics-preferences"], funct
             login_failed: login_failed,
             logged_in: logged_in,
             set_login_cookie: set_login_cookie,
-            get_login_cookie: get_login_cookie,
             handle_logout: handle_logout,
             logout: logout,
             toggle_admin_panel: toggle_admin_panel,

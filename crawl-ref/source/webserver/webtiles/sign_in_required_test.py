@@ -2,9 +2,11 @@
 import json
 from pathlib import Path
 import tempfile
+from urllib.parse import urlsplit
 from unittest.mock import Mock, patch
 
 import tornado.web
+from tornado.httpclient import HTTPClientError, HTTPRequest
 from tornado.testing import AsyncHTTPTestCase, gen_test
 from tornado.websocket import websocket_connect
 
@@ -69,9 +71,10 @@ class SignInRequiredTests(AsyncHTTPTestCase):
     def get_app(self):
         return tornado.web.Application([(r"/socket", AccountSocket)])
 
-    async def connect(self):
-        connection = await websocket_connect(self.get_url("/socket").replace("http", "ws", 1),
-                                             subprotocols=["no-compression"])
+    async def connect(self, cookie=None):
+        headers = {"Cookie": "login=" + cookie} if cookie else {}
+        request = HTTPRequest(self.get_url("/socket").replace("http", "ws", 1), headers=headers)
+        connection = await websocket_connect(request, subprotocols=["no-compression"])
         self.connections.append(connection)
         return connection
 
@@ -112,10 +115,47 @@ class SignInRequiredTests(AsyncHTTPTestCase):
         response = await self.exchange(connection, "login", "login_success",
                                        username=" adventurer ", password="private password")
         self.assertEqual(response["username"], "Adventurer")
-        cookie = await self.exchange(connection, "set_login_cookie", "login_cookie")
-        returning = await self.connect()
-        response = await self.exchange(returning, "token_login", "login_success", cookie=cookie["cookie"])
+        issued = await self.exchange(connection, "set_login_cookie", "login_cookie")
+        self.assertNotIn("cookie", issued, "The persistent token never reaches page script")
+        cookie = auth.redeem_session_ticket(issued["ticket"])
+        self.assertEqual(cookie, self._app.socket.issued_login_cookie)
+        self.assertIsNone(auth.redeem_session_ticket(issued["ticket"]), "Tickets are single use")
+        returning = await self.connect(cookie=cookie)
+        response = await self.exchange(returning, "token_login", "login_success")
         self.assertEqual(response["username"], "Adventurer")
+        replay = await self.connect(cookie=cookie)
+        await self.exchange(replay, "token_login", "login_fail")
+
+    @gen_test
+    async def test_logout_revokes_handshake_and_issued_tokens(self):
+        self.assertIsNone(userdb.register_user("Adventurer", "private password", ""))
+        stale = auth.log_in_as_user(Mock(), "Adventurer")
+        connection = await self.connect(cookie=stale)
+        await self.exchange(connection, "login", "login_success",
+                            username="Adventurer", password="private password")
+        issued = await self.exchange(connection, "set_login_cookie", "login_cookie")
+        cookie = auth.redeem_session_ticket(issued["ticket"])
+        connection.write_message(json.dumps(dict(msg="forget_login_cookie")))
+        await self.exchange(connection, "set_login_cookie", "login_cookie")
+        self.assertFalse(auth.check_login_cookie(cookie)[1])
+        self.assertFalse(auth.check_login_cookie(stale)[1])
+
+    @gen_test
+    async def test_cross_site_pages_cannot_open_the_socket(self):
+        url = self.get_url("/socket").replace("http", "ws", 1)
+        host = urlsplit(url).netloc
+        for origin, allowed in (("http://" + host, True), ("https://evil.example", False),
+                                ("null", False), ("http://" + host + ".evil.example", False)):
+            with self.subTest(origin=origin):
+                request = HTTPRequest(url, headers={"Origin": origin})
+                if allowed:
+                    (await websocket_connect(request)).close()
+                else:
+                    with self.assertRaises(HTTPClientError) as refused:
+                        await websocket_connect(request)
+                    self.assertEqual(refused.exception.code, 403)
+        self.values["allowed_origins"] = ["https://play.example/"]
+        (await websocket_connect(HTTPRequest(url, headers={"Origin": "https://play.example"}))).close()
 
     @gen_test
     async def test_expired_remembered_session_is_rejected_before_the_purge(self):
@@ -126,6 +166,9 @@ class SignInRequiredTests(AsyncHTTPTestCase):
         await self.exchange(connection, "token_login", "login_fail", cookie=cookie)
         self.assertIsNone(self._app.socket.username)
         self.assertEqual(auth.login_tokens, {})
+        handshake = await self.connect(cookie=auth.log_in_as_user(Mock(), "Adventurer"))
+        await self.exchange(handshake, "token_login", "login_fail")
+        self.assertIsNone(self._app.socket.username)
 
     @gen_test
     async def test_explicit_registration_signs_in_with_a_personal_account(self):

@@ -87,6 +87,9 @@ defaults = {
     'crypt_algorithm': "broken", # should this be the default??
     'crypt_salt_length': 16,
     'login_token_lifetime': 7, # Days; set to <= 0 to disable
+    # Extra browser origins (e.g. 'https://example.org') allowed to open the
+    # WebSocket; the server's own origin is always allowed.
+    'allowed_origins': [],
     'recovery_token_lifetime': 12, # hours
     'daemon': False,
     'development_mode': False,
