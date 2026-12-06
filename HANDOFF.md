@@ -47,7 +47,7 @@ Python tests, `tests/client-auth.cjs`, and an end-to-end run against a local
 server (ticket replay, copied old token, cross-site socket and post-logout
 ticket all refused). **Not yet verified:** `tests/logout-browser.cjs` in a real
 browser (headless Chrome would not launch in the agent sandbox), and nothing
-is deployed. Not merged.
+is deployed. Draft [PR #6](https://github.com/cybersicilian/crawl-mp/pull/6), not merged.
 
 **2026-12-05.** The archived diagnostic scripts under `docs/diagnostics/2026-10-27-*`
 and `docs/game-settings-2026-10-28/deployment/` no longer read
@@ -69,7 +69,7 @@ changes because the frozen production source is ahead on a separate lineage.
 ## 5. Triage
 
 **Agents can pick up:**
-0. Real-browser check of `fix/server-login-cookie`, then merge it (small):
+0. [PR #6](https://github.com/cybersicilian/crawl-mp/pull/6): real-browser check, then merge (small):
    run `tests/logout-browser.cjs` against a local server (Set up, below);
    done when it prints `success: true` with no `CSP:` errors.
 1. [PR #5](https://github.com/cybersicilian/crawl-mp/pull/5) — reconcile the
