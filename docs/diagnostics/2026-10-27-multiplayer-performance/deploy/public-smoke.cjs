@@ -1,5 +1,8 @@
 /* Ordinary two-owner gameplay, compact updates and save/reconnect over HTTPS. */
 const fs = require('node:fs');
+// Archived diagnostic: supply a private credentials file outside the checkout.
+const accountFile = process.env.DCSS_DIAGNOSTIC_ACCOUNTS;
+if (!accountFile) throw new Error('Set DCSS_DIAGNOSTIC_ACCOUNTS to a private credentials file outside the checkout');
 const path = require('node:path');
 const { assert, chromium, send, state, ready, waitAction, resetPackets, packets, capture } =
     require('../../../../crawl-ref/source/webserver/tests/multiplayer-native-client.cjs');
@@ -11,7 +14,13 @@ const evidence = { passed: false, checks: [], errors: [] }, clients = [];
 let browser, gameId, saved = true;
 function check(message) { evidence.checks.push(message); console.log(message); }
 function credentials(account) {
-    fs.writeFileSync(path.join(out, 'private-accounts.json'), JSON.stringify(account), { mode: 0o600 });
+    const fd = fs.openSync(accountFile, 'w', 0o600);
+    try {
+        fs.fchmodSync(fd, 0o600);
+        fs.writeFileSync(fd, JSON.stringify(account));
+    } finally {
+        fs.closeSync(fd);
+    }
 }
 
 async function room(target, host) {

@@ -4,11 +4,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { chromium } = require('playwright');
-const root = path.resolve(__dirname, '../../..');
 const out = path.join(__dirname, 'public');
 fs.mkdirSync(out, { recursive: true });
-const credentials = JSON.parse(fs.readFileSync(path.join(root,
-    'docs/diagnostics/2026-10-27-multiplayer-performance/deploy/public/private-accounts.json'), 'utf8'));
+// Archived diagnostic: supply a private credentials file outside the checkout.
+const accountFile = process.env.DCSS_DIAGNOSTIC_ACCOUNTS;
+if (!accountFile) throw new Error('Set DCSS_DIAGNOSTIC_ACCOUNTS to a private credentials file outside the checkout');
+const credentials = JSON.parse(fs.readFileSync(accountFile, 'utf8'));
 const activation = JSON.parse(fs.readFileSync(path.join(__dirname, 'active-release.json'), 'utf8'));
 const url = 'https://dcss.iancaltabiano.com';
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');

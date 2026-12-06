@@ -1,5 +1,8 @@
 /* Existing disposable expedition; stage with six routed assets, then verify public delivery. */
 const fs = require('node:fs');
+// Archived diagnostic: supply a private credentials file outside the checkout.
+const accountFile = process.env.DCSS_DIAGNOSTIC_ACCOUNTS;
+if (!accountFile) throw new Error('Set DCSS_DIAGNOSTIC_ACCOUNTS to a private credentials file outside the checkout');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
@@ -11,8 +14,7 @@ assert(['staged', 'public'].includes(phase));
 assert(['chromium', 'webkit'].includes(engine));
 const payload = path.join(__dirname, 'deploy-payload');
 const manifest = JSON.parse(fs.readFileSync(path.join(payload, 'manifest.json'), 'utf8'));
-const account = JSON.parse(fs.readFileSync(path.join(out,
-    '../2026-10-27-multiplayer-performance/deploy/public/private-accounts.json'), 'utf8'));
+const account = JSON.parse(fs.readFileSync(accountFile, 'utf8'));
 assert.equal(account.gameId, 'e813e777-feac-4221-9b97-4c875be376a9');
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const proof = { passed: false, phase, engine, checks: [], errors: [], assets: {}, game_id: account.gameId };

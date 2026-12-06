@@ -1,11 +1,14 @@
 /* Complete the remaining persistence checks with the same disposable campaign. */
 const fs = require('node:fs');
+// Archived diagnostic: supply a private credentials file outside the checkout.
+const accountFile = process.env.DCSS_DIAGNOSTIC_ACCOUNTS;
+if (!accountFile) throw new Error('Set DCSS_DIAGNOSTIC_ACCOUNTS to a private credentials file outside the checkout');
 const path = require('node:path');
 const { assert, chromium, send, ready, capture } =
     require('../../../../crawl-ref/source/webserver/tests/multiplayer-native-client.cjs');
 const url = 'https://dcss.iancaltabiano.com';
 const out = path.join(__dirname, 'public');
-const account = JSON.parse(fs.readFileSync(path.join(out, 'private-accounts.json'), 'utf8'));
+const account = JSON.parse(fs.readFileSync(accountFile, 'utf8'));
 assert(account.gameId === 'e813e777-feac-4221-9b97-4c875be376a9');
 const evidence = { passed: false, game_id: account.gameId, checks: [], errors: [] };
 const clients = [];

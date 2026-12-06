@@ -1,10 +1,12 @@
 /* Native controls and auto-explore profiling in the existing disposable campaign. */
 const fs = require('node:fs');
+// Archived diagnostic: supply a private credentials file outside the checkout.
+const accountFile = process.env.DCSS_DIAGNOSTIC_ACCOUNTS;
+if (!accountFile) throw new Error('Set DCSS_DIAGNOSTIC_ACCOUNTS to a private credentials file outside the checkout');
 const path = require('node:path');
 const { chromium, webkit } = require('playwright');
 const { assert, send, ready, state } = require('../../../crawl-ref/source/webserver/tests/multiplayer-native-client.cjs');
-const account = JSON.parse(fs.readFileSync(path.join(__dirname,
-    '../2026-10-27-multiplayer-performance/deploy/public/private-accounts.json'), 'utf8'));
+const account = JSON.parse(fs.readFileSync(accountFile, 'utf8'));
 const engine = process.env.PROFILE_ENGINE || 'webkit';
 const url = 'https://dcss.iancaltabiano.com';
 const output = path.join(__dirname, engine + '-baseline');

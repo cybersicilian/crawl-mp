@@ -1,11 +1,13 @@
 /* The candidate transport with the public native game; menus spend no turns. */
 const fs = require('node:fs');
+// Archived diagnostic: supply a private credentials file outside the checkout.
+const accountFile = process.env.DCSS_DIAGNOSTIC_ACCOUNTS;
+if (!accountFile) throw new Error('Set DCSS_DIAGNOSTIC_ACCOUNTS to a private credentials file outside the checkout');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { signInTestAccount } = require('../../../crawl-ref/source/webserver/tests/helpers/test-account.cjs');
 const { assert, send, ready, state } = require('../../../crawl-ref/source/webserver/tests/multiplayer-native-client.cjs');
-const account = JSON.parse(fs.readFileSync(path.join(__dirname,
-    '../2026-10-27-multiplayer-performance/deploy/public/private-accounts.json'), 'utf8'));
+const account = JSON.parse(fs.readFileSync(accountFile, 'utf8'));
 const url = 'https://dcss.iancaltabiano.com';
 
 module.exports = async function (browser, candidate) {
