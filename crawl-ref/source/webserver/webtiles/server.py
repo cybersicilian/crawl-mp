@@ -21,14 +21,14 @@ from tornado.netutil import bind_sockets
 
 import webtiles
 from webtiles import auth, load_games, process_handler, userdb, config
-from webtiles import game_data_handler, util, ws_handler, status
+from webtiles import game_data_handler, util, ws_handler, status, web_security
 from webtiles.library_http import LibraryPageHandler, LibraryAPIHandler
 from webtiles.stats_http import StatsPageHandler, StatsAPIHandler
 from webtiles import stats as stats_module
 from webtiles.crash_reports import CrashReportHandler
 from webtiles.character_preview_http import CharacterPreviewHandler, CharacterPreviewAtlasHandler
 from webtiles.asset_revision import revision as asset_revision
-from webtiles.auth_http import LogoutHandler
+from webtiles.auth_http import LogoutHandler, SessionHandler
 from webtiles.profile_http import ProfilePageHandler, AppearanceAPIHandler
 from webtiles.graphics_http import GraphicsAPIHandler, GraphicsPageHandler
 from webtiles.static_assets import StaticAssetHandler, AssetGzipEncoding
@@ -288,6 +288,7 @@ def bind_server(nonsecure_sockets, secure_sockets):
         "debug": bool(config.get('development_mode', False)),
         "static_hash_cache": not (config.get('live_debug', False) or config.get('no_cache', False)),
         "static_handler_class": StaticAssetHandler,
+        "ui_methods": web_security.ui_methods,
         }
 
     from webtiles.websocket_settings import heartbeat_settings
@@ -300,6 +301,7 @@ def bind_server(nonsecure_sockets, secure_sockets):
     handlers = [
             (r"/", MainHandler),
             (r"/logout", LogoutHandler),
+            (r"/api/session", SessionHandler),
             (r"/profile/?", ProfilePageHandler),
             (r"/api/profile/appearance", AppearanceAPIHandler),
             (r"/api/profile/graphics", GraphicsAPIHandler),
@@ -324,7 +326,8 @@ def bind_server(nonsecure_sockets, secure_sockets):
             ]
 
     application = tornado.web.Application(handlers,
-                                    transforms=[AssetGzipEncoding] if config.get('use_gzip') else [], **settings)
+                                    transforms=[web_security.ContentSecurityPolicy]
+                                    + ([AssetGzipEncoding] if config.get('use_gzip') else []), **settings)
 
     kwargs = {}
     if config.get('http_connection_timeout') is not None:

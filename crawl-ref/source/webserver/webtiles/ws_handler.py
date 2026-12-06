@@ -24,7 +24,8 @@ from tornado.ioloop import IOLoop
 
 from webtiles import auth, checkoutput, chronicle, config, userdb, util, load_games
 from webtiles import game_library, library_socket, starting_weapons, crash_reports, system_one
-from webtiles import party_input
+from webtiles import party_input, web_security
+from webtiles.auth_http import login_cookie as handshake_login_cookie
 from webtiles.character_preview import ensure_seed
 from webtiles import session_recovery, party_roster, party_access, party_saved
 from webtiles import profile_appearance, profile_graphics, game_settings_socket
@@ -426,6 +427,8 @@ class CrawlWebSocket(party_access.LobbyAccessMethods, party_saved.SavedLobbyMeth
     def __init__(self, app, req, **kwargs):
         tornado.websocket.WebSocketHandler.__init__(self, app, req, **kwargs)
         self.username = None
+        # The token this socket last issued (rotated in via the HTTP ticket).
+        self.issued_login_cookie = None
         self.user_id = None
         self.user_email = None
         self.timeout = None
@@ -635,7 +638,10 @@ class CrawlWebSocket(party_access.LobbyAccessMethods, party_saved.SavedLobbyMeth
                 self.start_crawl(None)
 
     def check_origin(self, origin):
-        return True
+        # Browsers send the handshake with the login cookie, so a foreign page
+        # must not be able to open an authenticated socket.
+        return web_security.origin_allowed(origin, self.request,
+                                           config.get('allowed_origins') or ())
 
     def idle_time(self):
         return self.process.idle_time()
@@ -1272,7 +1278,10 @@ class CrawlWebSocket(party_access.LobbyAccessMethods, party_saved.SavedLobbyMeth
                             self.request.remote_ip)
             self.send_message("login_fail")
 
-    def token_login(self, cookie):
+    def token_login(self, cookie=None):
+        # The HttpOnly cookie arrives with the handshake; a client-supplied
+        # value is still accepted from pages cached before the change.
+        cookie = handshake_login_cookie(self) or cookie or ""
         username, ok = auth.check_login_cookie(cookie)
         if ok:
             auth.forget_login_cookie(cookie)
@@ -1288,11 +1297,16 @@ class CrawlWebSocket(party_access.LobbyAccessMethods, party_saved.SavedLobbyMeth
         if self.username is None:
             return
         cookie = auth.log_in_as_user(self, self.username)
-        self.send_message("login_cookie", cookie = cookie,
+        self.issued_login_cookie = cookie
+        # Only a one-use ticket crosses to script; POST /api/session sets
+        # the token itself as an HttpOnly cookie.
+        self.send_message("login_cookie", ticket = auth.issue_session_ticket(cookie),
                           expires = config.get('login_token_lifetime'))
 
-    def forget_login_cookie(self, cookie):
-        auth.forget_login_cookie(cookie)
+    def forget_login_cookie(self, cookie=None):
+        for presented in (cookie, handshake_login_cookie(self), self.issued_login_cookie):
+            auth.forget_login_cookie(presented)
+        self.issued_login_cookie = None
 
     def restore_blocklist(self):
         if not self.username:

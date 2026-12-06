@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/static/tabletop/library.css">
   <link rel="stylesheet" href="/static/styles/account-actions.css">
   <script src="/static/scripts/contrib/require.js"></script>
-  <script>
+  <script nonce="{{ globals().get('csp_nonce', lambda: '')() }}">
     require.config({baseUrl: '/static/scripts', paths: {jquery: '/static/scripts/contrib/jquery'}});
     require(['item-display']);
   </script>
